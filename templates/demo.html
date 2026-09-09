@@ -1,0 +1,586 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CyberAI — Connexion</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { font-family:'Segoe UI',system-ui,sans-serif; background:#0f1117; color:#e6e9ef; height:100vh; display:flex; overflow:hidden; }
+  .hidden { display:none !important; }
+
+  /* ---------- AUTH ---------- */
+  .auth-wrap { flex:1; display:flex; align-items:center; justify-content:center; background:radial-gradient(ellipse at top,#14202e 0%,#0f1117 60%); }
+  .auth-card { width:400px; background:#161922; border:1px solid #232836; border-radius:16px; padding:32px; }
+  .auth-card h1 { font-size:24px; color:#6ee7b7; text-align:center; }
+  .auth-card .sub { text-align:center; color:#8a93a6; font-size:13px; margin:6px 0 20px; }
+  .tabs { display:flex; gap:8px; margin-bottom:20px; }
+  .tab { flex:1; padding:10px; background:#1e2430; border:1px solid #2a3140; color:#aab3c5; border-radius:8px; cursor:pointer; font-size:14px; }
+  .tab.active { background:#10b981; color:#04231a; font-weight:700; border-color:#10b981; }
+  label { display:block; font-size:13px; color:#aab3c5; margin:12px 0 4px; }
+  input { width:100%; padding:10px 12px; background:#0d1117; border:1px solid #2a3140; border-radius:8px; color:#e6e9ef; font-size:14px; outline:none; }
+  input:focus { border-color:#10b981; }
+  .btn-primary { width:100%; margin-top:18px; padding:12px; background:#10b981; color:#04231a; border:none; border-radius:8px; font-weight:700; font-size:15px; cursor:pointer; }
+  .btn-primary:hover { background:#34d399; }
+  .btn-primary:disabled { opacity:.5; cursor:wait; }
+  .btn-link { display:block; margin:12px auto 0; background:none; border:none; color:#6ee7b7; cursor:pointer; font-size:13px; text-decoration:underline; }
+  .btn-link:disabled { color:#5b6472; text-decoration:none; cursor:default; }
+  .bandeau { padding:10px 12px; border-radius:8px; font-size:13px; margin-bottom:14px; }
+  .bandeau.erreur { background:#f8717122; border:1px solid #f8717166; color:#fca5a5; }
+  .bandeau.succes { background:#10b98122; border:1px solid #10b98166; color:#6ee7b7; }
+  .bandeau.debug { background:#fbbf2422; border:1px solid #fbbf2466; color:#fde68a; }
+  .pwd-info { font-size:12px; color:#8a93a6; margin-top:6px; }
+  .code-info { text-align:center; color:#aab3c5; font-size:14px; margin-bottom:16px; }
+  .code-info b { color:#e6e9ef; }
+  .code-input { text-align:center; font-size:22px; letter-spacing:10px; padding:14px; }
+
+  /* ---------- APP ---------- */
+  #sidebar { width:280px; background:#161922; border-right:1px solid #232836; display:flex; flex-direction:column; }
+  #sidebar header { padding:16px; border-bottom:1px solid #232836; }
+  #sidebar h1 { font-size:18px; color:#6ee7b7; }
+  #userInfo { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:10px; font-size:12px; color:#aab3c5; }
+  #userInfo .email { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #btnLogout { background:none; border:1px solid #2a3140; color:#f87171; border-radius:6px; padding:4px 8px; cursor:pointer; font-size:12px; }
+  #btnLogout:hover { border-color:#f87171; }
+  #btnNouveau { width:100%; margin-top:12px; padding:10px; background:#10b981; color:#04231a; border:none; border-radius:8px; font-weight:700; cursor:pointer; font-size:14px; }
+  #btnNouveau:hover { background:#34d399; }
+  #liste { flex:1; overflow-y:auto; padding:8px; }
+  .conv { padding:10px 12px; border-radius:8px; cursor:pointer; margin-bottom:4px; display:flex; justify-content:space-between; align-items:center; gap:8px; }
+  .conv:hover { background:#1e2430; }
+  .conv.active { background:#10b98122; border:1px solid #10b98166; }
+  .conv .titre { font-size:13px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1; }
+  .conv .meta { font-size:11px; color:#8a93a6; }
+  .conv .del { visibility:hidden; background:none; border:none; color:#f87171; cursor:pointer; font-size:14px; }
+  .conv:hover .del { visibility:visible; }
+  .vide { color:#5b6472; font-size:13px; text-align:center; padding:20px; }
+  #main { flex:1; display:flex; flex-direction:column; }
+  #header { padding:14px 20px; border-bottom:1px solid #232836; font-size:15px; color:#aab3c5; }
+  #header b { color:#e6e9ef; }
+  #messages { flex:1; overflow-y:auto; padding:20px; display:flex; flex-direction:column; gap:12px; }
+  .msg { max-width:75%; padding:12px 14px; border-radius:12px; font-size:14px; line-height:1.55; white-space:pre-wrap; word-wrap:break-word; }
+  .msg.user { align-self:flex-end; background:#10b981; color:#04231a; border-bottom-right-radius:4px; }
+  .msg.assistant { align-self:flex-start; background:#1e2430; border:1px solid #2a3140; border-bottom-left-radius:4px; }
+  .msg code { background:#0d1117; padding:2px 6px; border-radius:4px; font-family:Consolas,monospace; font-size:13px; }
+  .msg pre { background:#0d1117; padding:10px; border-radius:8px; overflow-x:auto; margin:8px 0; }
+  .msg pre code { background:none; padding:0; }
+  #saisie { padding:12px 20px; border-top:1px solid #232836; display:flex; gap:10px; }
+  #input { flex:1; background:#161922; border:1px solid #2a3140; border-radius:10px; padding:12px 14px; color:#e6e9ef; font-size:14px; resize:none; outline:none; }
+  #input:focus { border-color:#10b981; }
+  #btnEnvoyer { background:#10b981; border:none; border-radius:10px; color:#04231a; font-weight:700; padding:0 20px; cursor:pointer; font-size:14px; }
+  #btnEnvoyer:disabled { opacity:.5; cursor:wait; }
+  #etat { padding:4px 20px 0; font-size:12px; color:#8a93a6; min-height:18px; }
+  #multimedia { border-top:1px solid #232836; padding:8px 20px 12px; }
+  #multimedia summary { cursor:pointer; color:#aab3c5; font-size:13px; padding:4px 0; }
+  .mm-grid { display:flex; gap:16px; padding-top:8px; flex-wrap:wrap; }
+  .mm-card { flex:1; min-width:260px; background:#161922; border:1px solid #232836; border-radius:10px; padding:12px; }
+  .mm-card h3 { font-size:13px; color:#6ee7b7; margin-bottom:8px; }
+  .mm-card input[type=file] { width:100%; color:#aab3c5; font-size:12px; margin-bottom:8px; background:#0d1117; padding:8px; border-radius:6px; border:1px solid #2a3140; }
+  .mm-card button { background:#10b981; color:#04231a; border:none; padding:8px 14px; border-radius:8px; font-weight:700; cursor:pointer; font-size:13px; }
+  .mm-card button.recording { background:#f87171; color:#2a0a0a; animation:pulse 1s infinite; }
+  .result { background:#0d1117; border-radius:8px; padding:10px; margin-top:10px; border-left:4px solid #6ee7b7; white-space:pre-wrap; font-size:13px; max-height:200px; overflow-y:auto; }
+  audio { width:100%; margin-top:8px; }
+  #vueApp { display: flex; height: 100vh; width: 100%; }
+  @keyframes pulse { 0%,100%{transform:scale(1);} 50%{transform:scale(1.05);} }
+</style>
+</head>
+<body>
+
+<!-- ===================== VUE AUTH ===================== -->
+<div id="vueAuth" class="auth-wrap">
+  <div class="auth-card">
+    <h1>🛡 CyberAI</h1>
+    <p class="sub">Assistant de test de pénétration</p>
+
+    <div class="tabs">
+      <button id="tabLogin" class="tab active" onclick="setOnglet('login')">Connexion</button>
+      <button id="tabRegister" class="tab" onclick="setOnglet('register')">Inscription</button>
+    </div>
+
+    <div id="bandeau" class="bandeau hidden"></div>
+
+    <form id="formLogin" onsubmit="return login(event)">
+      <label>Email</label>
+      <input type="email" id="loginEmail" required placeholder="ton@email.com" autocomplete="email">
+      <label>Mot de passe</label>
+      <input type="password" id="loginPassword" required placeholder="••••••••" autocomplete="current-password">
+      <button type="submit" id="btnLogin" class="btn-primary">Se connecter</button>
+    </form>
+
+    <form id="formRegister" class="hidden" onsubmit="return register(event)">
+      <label>Email</label>
+      <input type="email" id="regEmail" required placeholder="ton@email.com" autocomplete="email">
+      <label>Mot de passe</label>
+      <input type="password" id="regPassword" required placeholder="Minimum 8 caractères" autocomplete="new-password">
+      <label>Confirmer le mot de passe</label>
+      <input type="password" id="regPassword2" required placeholder="••••••••" autocomplete="new-password">
+      <div id="pwdInfo" class="pwd-info">8+ caractères · 1 majuscule · 1 minuscule · 1 chiffre · 1 caractère spécial</div>
+      <button type="submit" id="btnRegister" class="btn-primary">Créer mon compte</button>
+    </form>
+
+    <div id="formCode" class="hidden">
+      <p class="code-info">Un code à 6 chiffres a été envoyé à<br><b id="codeEmail"></b></p>
+      <input id="codeInput" maxlength="6" inputmode="numeric" placeholder="••••••" class="code-input">
+      <button id="btnVerify" class="btn-primary" onclick="verifierCode()">Vérifier mon email</button>
+      <button id="btnResend" class="btn-link" onclick="renvoyerCode()">Renvoyer le code (60s)</button>
+      <button class="btn-link" onclick="annulerCode()">← Changer d'email</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===================== VUE APP ===================== -->
+<div id="vueApp" class="hidden">
+  <div id="sidebar">
+    <header>
+      <h1>🛡 CyberAI</h1>
+      <div id="userInfo">
+        <span class="email" id="userEmail"></span>
+        <button id="btnLogout" onclick="logout()">Déconnexion</button>
+      </div>
+      <button id="btnNouveau">＋ Nouvelle conversation</button>
+    </header>
+    <div id="liste"><div class="vide">Aucune conversation</div></div>
+  </div>
+
+  <div id="main">
+    <div id="header">💬 <b id="titreConv">Nouvelle conversation</b></div>
+    <div id="messages"><div class="vide">Écris ton premier message pour démarrer.</div></div>
+    <div id="etat"></div>
+    <div id="saisie">
+      <textarea id="input" rows="2" placeholder="Message à CyberAI... (Entrée pour envoyer, Maj+Entrée pour nouvelle ligne)"></textarea>
+      <button id="btnEnvoyer">➤</button>
+    </div>
+    <div id="multimedia">
+      <details>
+        <summary>🛠️ Outils multimédia (image / audio)</summary>
+        <div class="mm-grid">
+          <div class="mm-card">
+            <h3>🖼️ Analyser une image</h3>
+            <input type="file" id="imageInput" accept="image/*">
+            <button onclick="sendImage()">Analyser</button>
+            <div id="imageResult" class="result hidden"></div>
+          </div>
+          <div class="mm-card">
+            <h3>🎤 Assistant vocal</h3>
+            <button id="recordBtn" onclick="toggleRecording()">🎤 Enregistrer</button>
+            <div id="audioResult" class="result hidden"></div>
+            <audio id="audioPlayer" class="hidden" controls></audio>
+          </div>
+        </div>
+      </details>
+    </div>
+  </div>
+</div>
+
+<script>
+const U = window.location.origin;
+const T = '__TOKEN__';
+let token = localStorage.getItem('cyberai_token') || '';
+let currentId = null;
+let emailEnCours = '';      // email du flux d'inscription
+let passwordEnCours = '';   // mot de passe (pour auto-login après vérification)
+
+// ===================== utilitaires =====================
+async function api(url, options = {}) {
+  const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
+  if (token) headers['Authorization'] = 'Bearer ' + token;
+  const r = await fetch(url, { ...options, headers });
+  let data = {};
+  try { data = await r.json(); } catch (e) {}
+  if (!r.ok) throw new Error(data.detail || ('HTTP ' + r.status));
+  return data;
+}
+
+function bandeau(message, type) {
+  const b = document.getElementById('bandeau');
+  b.className = 'bandeau ' + type;
+  b.textContent = message;
+  b.classList.remove('hidden');
+}
+
+function viderBandeau() {
+  document.getElementById('bandeau').classList.add('hidden');
+}
+
+// ===================== vues =====================
+function showVue(nom) {
+  document.getElementById('vueAuth').classList.toggle('hidden', nom !== 'auth');
+  document.getElementById('vueApp').classList.toggle('hidden', nom !== 'app');
+}
+
+function setOnglet(nom) {
+  viderBandeau();
+  const login = nom === 'login';
+  document.getElementById('tabLogin').classList.toggle('active', login);
+  document.getElementById('tabRegister').classList.toggle('active', !login);
+  document.getElementById('formLogin').classList.toggle('hidden', !login);
+  document.getElementById('formRegister').classList.toggle('hidden', login);
+  document.getElementById('formCode').classList.add('hidden');
+}
+
+// ===================== inscription =====================
+async function register(e) {
+  e.preventDefault();
+  viderBandeau();
+  const email = document.getElementById('regEmail').value.trim();
+  const pwd = document.getElementById('regPassword').value;
+  const pwd2 = document.getElementById('regPassword2').value;
+
+  if (pwd !== pwd2) return bandeau('Les deux mots de passe ne correspondent pas', 'erreur');
+  const btn = document.getElementById('btnRegister');
+  btn.disabled = true;
+  try {
+    const r = await api('/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({ email, password: pwd })
+    });
+    emailEnCours = email.toLowerCase();
+    passwordEnCours = pwd;
+    document.getElementById('formRegister').classList.add('hidden');
+    document.getElementById('tabLogin').classList.remove('active');
+    document.getElementById('tabRegister').classList.add('active');
+    document.getElementById('formCode').classList.remove('hidden');
+    document.getElementById('codeEmail').textContent = emailEnCours;
+    document.getElementById('codeInput').value = '';
+    document.getElementById('codeInput').focus();
+    if (r.debug_code) {
+      bandeau('Mode debug — code : ' + r.debug_code, 'debug');
+    } else {
+      bandeau(r.message, 'succes');
+    }
+    demarrerCooldown();
+  } catch (err) {
+    bandeau(err.message, 'erreur');
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function verifierCode() {
+  viderBandeau();
+  const code = document.getElementById('codeInput').value.trim();
+  if (code.length !== 6) return bandeau('Entre le code à 6 chiffres', 'erreur');
+  const btn = document.getElementById('btnVerify');
+  btn.disabled = true;
+  try {
+    await api('/auth/verify', {
+      method: 'POST',
+      body: JSON.stringify({ email: emailEnCours, code })
+    });
+    // Auto-login avec l'email et le mot de passe de l'inscription
+    const r = await api('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email: emailEnCours, password: passwordEnCours })
+    });
+    token = r.token;
+    localStorage.setItem('cyberai_token', token);
+    localStorage.setItem('cyberai_email', r.email);
+    entrerDansApp();
+  } catch (err) {
+    bandeau(err.message, 'erreur');
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+let cooldownTimer = null;
+function demarrerCooldown() {
+  let restant = 60;
+  const btn = document.getElementById('btnResend');
+  btn.disabled = true;
+  btn.textContent = 'Renvoyer le code (' + restant + 's)';
+  clearInterval(cooldownTimer);
+  cooldownTimer = setInterval(() => {
+    restant--;
+    btn.textContent = 'Renvoyer le code (' + restant + 's)';
+    if (restant <= 0) {
+      clearInterval(cooldownTimer);
+      btn.disabled = false;
+      btn.textContent = 'Renvoyer le code';
+    }
+  }, 1000);
+}
+
+async function renvoyerCode() {
+  viderBandeau();
+  try {
+    const r = await api('/auth/resend', {
+      method: 'POST',
+      body: JSON.stringify({ email: emailEnCours })
+    });
+    if (r.debug_code) bandeau('Mode debug — nouveau code : ' + r.debug_code, 'debug');
+    else bandeau(r.message, 'succes');
+    demarrerCooldown();
+  } catch (err) {
+    bandeau(err.message, 'erreur');
+  }
+}
+
+function annulerCode() {
+  emailEnCours = '';
+  passwordEnCours = '';
+  setOnglet('register');
+}
+
+// ===================== connexion =====================
+async function login(e) {
+  e.preventDefault();
+  viderBandeau();
+  const email = document.getElementById('loginEmail').value.trim();
+  const pwd = document.getElementById('loginPassword').value;
+  const btn = document.getElementById('btnLogin');
+  btn.disabled = true;
+  try {
+    const r = await api('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email, password: pwd })
+    });
+    token = r.token;
+    localStorage.setItem('cyberai_token', token);
+    localStorage.setItem('cyberai_email', r.email);
+    entrerDansApp();
+  } catch (err) {
+    bandeau(err.message, 'erreur');
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function logout() {
+  try { await api('/auth/logout', { method: 'POST' }); } catch (e) {}
+  token = '';
+  localStorage.removeItem('cyberai_token');
+  localStorage.removeItem('cyberai_email');
+  currentId = null;
+  showVue('auth');
+  setOnglet('login');
+}
+
+// ===================== app : conversations =====================
+function entrerDansApp() {
+  showVue('app');
+  document.getElementById('userEmail').textContent = localStorage.getItem('cyberai_email') || '';
+  nouveauChat();
+  chargerConversations();
+  document.getElementById('input').focus();
+}
+
+function tempsRelatif(ts) {
+  const s = Math.floor(Date.now() / 1000 - ts);
+  if (s < 60) return "à l'instant";
+  if (s < 3600) return Math.floor(s / 60) + ' min';
+  if (s < 86400) return Math.floor(s / 3600) + ' h';
+  return Math.floor(s / 86400) + ' j';
+}
+
+function echapper(texte) {
+  const d = document.createElement('div');
+  d.textContent = texte;
+  return d.innerHTML;
+}
+
+function rendreMarkdown(texte) {
+  let t = echapper(texte);
+  t = t.replace(/```([\s\S]*?)```/g, '<pre><code>$1</code></pre>');
+  t = t.replace(/`([^`\n]+)`/g, '<code>$1</code>');
+  t = t.replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
+  return t;
+}
+
+function addMessage(role, contenu) {
+  const zone = document.getElementById('messages');
+  const vide = zone.querySelector('.vide');
+  if (vide) vide.remove();
+  const div = document.createElement('div');
+  div.className = 'msg ' + role;
+  div.innerHTML = rendreMarkdown(contenu);
+  zone.appendChild(div);
+  zone.scrollTop = zone.scrollHeight;
+}
+
+function viderMessages() {
+  document.getElementById('messages').innerHTML = '<div class="vide">Écris ton premier message pour démarrer.</div>';
+}
+
+function setTitre(t) {
+  document.getElementById('titreConv').textContent = t || 'Nouvelle conversation';
+}
+
+async function chargerConversations() {
+  try {
+    const liste = await api('/api/conversations');
+    const zone = document.getElementById('liste');
+    zone.innerHTML = '';
+    if (!liste.length) {
+      zone.innerHTML = '<div class="vide">Aucune conversation</div>';
+      return;
+    }
+    liste.forEach(c => {
+      const d = document.createElement('div');
+      d.className = 'conv' + (c.id === currentId ? ' active' : '');
+      d.innerHTML =
+        '<span class="titre">' + echapper(c.titre) + '</span>' +
+        '<span class="meta">' + tempsRelatif(c.updated_at) + '</span>' +
+        '<button class="del" title="Supprimer">🗑</button>';
+      d.onclick = () => ouvrirConversation(c.id);
+      d.querySelector('.del').onclick = (e) => supprimerConversation(c.id, e);
+      zone.appendChild(d);
+    });
+  } catch (e) { console.error(e); }
+}
+
+async function ouvrirConversation(id) {
+  try {
+    const conv = await api('/api/conversations/' + id);
+    currentId = id;
+    viderMessages();
+    conv.messages.forEach(m => addMessage(m.role, m.content));
+    setTitre(conv.titre);
+    chargerConversations();
+  } catch (e) { console.error(e); }
+}
+
+async function supprimerConversation(id, ev) {
+  ev.stopPropagation();
+  if (!confirm('Supprimer définitivement cette conversation ?')) return;
+  await api('/api/conversations/' + id, { method: 'DELETE' });
+  if (currentId === id) nouveauChat();
+  else chargerConversations();
+}
+
+function nouveauChat() {
+  currentId = null;
+  viderMessages();
+  setTitre('Nouvelle conversation');
+  chargerConversations();
+  document.getElementById('input').focus();
+}
+
+// ===================== app : envoi =====================
+async function envoyer() {
+  const input = document.getElementById('input');
+  const btn = document.getElementById('btnEnvoyer');
+  const msg = input.value.trim();
+  if (!msg || btn.disabled) return;
+
+  btn.disabled = true;
+  document.getElementById('etat').textContent = '⏳ Réflexion en cours...';
+  addMessage('user', msg);
+  input.value = '';
+
+  try {
+    if (!currentId) {
+      const r = await api('/api/conversations', { method: 'POST' });
+      currentId = r.id;
+    }
+    const r = await api('/chat', {
+      method: 'POST',
+      body: JSON.stringify({ message: msg, conversation_id: currentId })
+    });
+    addMessage('assistant', r.reponse);
+    document.getElementById('etat').textContent = '';
+    chargerConversations();
+  } catch (e) {
+    addMessage('assistant', '⚠️ Erreur : ' + e.message);
+    document.getElementById('etat').textContent = '';
+  } finally {
+    btn.disabled = false;
+    input.focus();
+  }
+}
+
+// ===================== multimédia =====================
+async function sendImage() {
+  const f = document.getElementById('imageInput').files[0];
+  if (!f) return alert('Sélectionne une image');
+  const fd = new FormData();
+  fd.append('file', f);
+  const r = document.getElementById('imageResult');
+  r.classList.remove('hidden');
+  r.textContent = '⏳ Analyse en cours...';
+  try {
+    const d = await (await fetch(U + '/analyze_image', {
+      method: 'POST',
+      headers: { 'Authorization': 'Bearer ' + T },
+      body: fd
+    })).json();
+    r.textContent = '📄 OCR : ' + (d.ocr_text || 'rien') + '\n\n🤖 Analyse : ' + (d.analysis || '');
+  } catch (e) {
+    r.textContent = '⚠️ Erreur : ' + e.message;
+  }
+}
+
+let mr = null, chunks = [], rec = false;
+
+async function toggleRecording() {
+  const b = document.getElementById('recordBtn');
+  if (!rec) {
+    chunks = [];
+    try {
+      const s = await navigator.mediaDevices.getUserMedia({ audio: true });
+      mr = new MediaRecorder(s);
+      mr.ondataavailable = e => chunks.push(e.data);
+      mr.onstop = async () => {
+        const blob = new Blob(chunks, { type: 'audio/webm' });
+        const fd = new FormData();
+        fd.append('audio', blob);
+        const r = document.getElementById('audioResult');
+        r.classList.remove('hidden');
+        r.textContent = '⏳ Traitement vocal...';
+        try {
+          const d = await (await fetch(U + '/chat_with_audio', {
+            method: 'POST',
+            headers: { 'Authorization': 'Bearer ' + T },
+            body: fd
+          })).json();
+          r.textContent = '📝 Toi : ' + d.transcription + '\n\n🤖 CyberAI : ' + d.text_response;
+          if (d.audio_response_base64) {
+            const p = document.getElementById('audioPlayer');
+            p.src = 'data:audio/mpeg;base64,' + d.audio_response_base64;
+            p.classList.remove('hidden');
+            p.play();
+          }
+        } catch (e) {
+          r.textContent = '⚠️ Erreur : ' + e.message;
+        }
+      };
+      mr.start();
+      rec = true;
+      b.textContent = '⏹️ Arrêter';
+      b.classList.add('recording');
+    } catch (e) {
+      alert('Micro inaccessible : ' + e.message);
+    }
+  } else {
+    mr.stop();
+    rec = false;
+    b.textContent = '🎤 Enregistrer';
+    b.classList.remove('recording');
+  }
+}
+
+// ===================== événements =====================
+document.getElementById('btnEnvoyer').onclick = envoyer;
+document.getElementById('btnNouveau').onclick = nouveauChat;
+document.getElementById('input').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); envoyer(); }
+});
+
+// ===================== démarrage =====================
+(async function init() {
+  if (token) {
+    try {
+      const me = await api('/auth/me');
+      localStorage.setItem('cyberai_email', me.email);
+      entrerDansApp();
+      return;
+    } catch (e) {
+      token = '';
+      localStorage.removeItem('cyberai_token');
+    }
+  }
+  showVue('auth');
+  setOnglet('login');
+})();
+</script>
+</body>
+</html>
