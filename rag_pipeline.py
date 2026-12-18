@@ -11,9 +11,6 @@ logger = logging.getLogger("cyberai.rag")
 
 class CyberRAG:
     def __init__(self):
-        logger.info("Chargement du modèle d'embedding...")
-        self.embedding_model = SentenceTransformer("intfloat/multilingual-e5-large")
-        
         self.chroma_client = chromadb.PersistentClient(
             path=CONFIG.vector_store_path,
             settings=Settings(anonymized_telemetry=False)
@@ -23,13 +20,27 @@ class CyberRAG:
             "exploit": self._get_or_create("exploit"),
             "technique": self._get_or_create("technique"),
         }
-        logger.info(f"RAG prêt: {len(self.collections)} collections")
+        logger.info("Chargement du modèle d'embedding...")
+        try:
+            self.embedding_model = SentenceTransformer(CONFIG.embedding_model)
+            logger.info(f"RAG prêt: {len(self.collections)} collections")
+        except Exception as exc:
+            # The API can still serve chat without vector search when the model
+            # is unavailable (for example, on first boot without network access).
+            self.embedding_model = None
+            logger.warning(
+                "Modèle d'embedding indisponible (%s); recherche RAG désactivée",
+                exc,
+            )
     
     def _get_or_create(self, name):
         try: return self.chroma_client.get_collection(name)
         except: return self.chroma_client.create_collection(name)
     
     def ingest_document(self, file_path: str, collection_name: str = "technique") -> int:
+        if self.embedding_model is None:
+            logger.warning("Ingestion ignorée : modèle d'embedding indisponible")
+            return 0
         path = Path(file_path)
         if not path.exists(): return 0
         collection = self.collections.get(collection_name)
@@ -58,6 +69,8 @@ class CyberRAG:
         return len(chunks)
     
     def search(self, query: str, top_k: int = 5) -> List[dict]:
+        if self.embedding_model is None:
+            return []
         query_emb = self.embedding_model.encode([query], normalize_embeddings=True).tolist()[0]
         results = []
         for name, col in self.collections.items():

@@ -1,91 +1,126 @@
-"""Stockage persistant des conversations (fichier JSON).
+"""Stockage des conversations (SQLite) — isolation par utilisateur.
 
-Chaque conversation a un id, un titre, et une liste de messages.
-Tout est sauvegardé sur disque à chaque message : rien ne se perd
-au redémarrage du serveur.
+Schéma : conversations(user_id) + messages(conversation_id)
+Compatible avec une base existante : ajoute la colonne user_id
+automatiquement si elle manque (migration sans perte de données).
 """
-import json
 import os
+import sqlite3
 import time
 import uuid
 from typing import Dict, List, Optional
 
+DB_PATH = os.getenv(
+    "CYBERAI_DB_PATH",
+    os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "cyberai.db"),
+)
+
 
 class ConversationStore:
-    def __init__(self, chemin: str = "data/conversations.json"):
-        self.chemin = chemin
-        self._data: Dict = {"conversations": {}}
-        self._charger()
+    def __init__(self, db_path: str = DB_PATH):
+        self.db_path = db_path
+        os.makedirs(os.path.dirname(db_path), exist_ok=True)
+        self._init_db()
 
-    def _charger(self) -> None:
-        if os.path.isfile(self.chemin):
-            try:
-                with open(self.chemin, encoding="utf-8") as f:
-                    self._data = json.load(f)
-            except Exception:
-                self._data = {"conversations": {}}
+    def _connect(self):
+        conn = sqlite3.connect(self.db_path)
+        conn.row_factory = sqlite3.Row
+        return conn
 
-    def _sauver(self) -> None:
-        os.makedirs(os.path.dirname(self.chemin), exist_ok=True)
-        with open(self.chemin, "w", encoding="utf-8") as f:
-            json.dump(self._data, f, ensure_ascii=False, indent=2)
+    def _init_db(self):
+        with self._connect() as conn:
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS conversations (
+                    id TEXT PRIMARY KEY,
+                    user_id TEXT NOT NULL DEFAULT '',
+                    titre TEXT NOT NULL,
+                    created_at INTEGER NOT NULL,
+                    updated_at INTEGER NOT NULL
+                )
+            """)
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS messages (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    conversation_id TEXT NOT NULL,
+                    role TEXT NOT NULL,
+                    content TEXT NOT NULL,
+                    created_at INTEGER NOT NULL
+                )
+            """)
+            conn.commit()
+            # Migration : ajouter user_id si la table existait déjà sans la colonne
+            cols = [r["name"] for r in conn.execute("PRAGMA table_info(conversations)")]
+            if "user_id" not in cols:
+                conn.execute("ALTER TABLE conversations ADD COLUMN user_id TEXT NOT NULL DEFAULT ''")
+                conn.commit()
 
-    # ---------- CRUD ----------
-    def creer(self, titre: str = "Nouvelle conversation") -> str:
+    # ---------- création ----------
+    def creer(self, titre: str = "Nouvelle conversation", user_id: str = "") -> str:
         cid = uuid.uuid4().hex[:12]
-        self._data["conversations"][cid] = {
-            "id": cid,
-            "titre": titre,
-            "created_at": time.time(),
-            "updated_at": time.time(),
-            "messages": [],
-        }
-        self._sauver()
+        now = int(time.time())
+        with self._connect() as conn:
+            conn.execute(
+                "INSERT INTO conversations (id, user_id, titre, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+                (cid, str(user_id), titre, now, now),
+            )
+            conn.commit()
         return cid
 
-    def lister(self) -> List[Dict]:
-        convs = list(self._data["conversations"].values())
-        convs.sort(key=lambda c: c["updated_at"], reverse=True)
-        return [
-            {
-                "id": c["id"],
-                "titre": c["titre"],
-                "updated_at": c["updated_at"],
-                "nb_messages": len(c["messages"]),
-            }
-            for c in convs
-        ]
+    # ---------- listing (filtré par propriétaire) ----------
+    def lister(self, user_id: str = "") -> List[Dict]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT id, titre, updated_at FROM conversations WHERE user_id = ? ORDER BY updated_at DESC",
+                (str(user_id),),
+            ).fetchall()
+        return [{"id": r["id"], "titre": r["titre"], "updated_at": r["updated_at"]} for r in rows]
 
+    # ---------- récupération ----------
     def get(self, cid: str) -> Optional[Dict]:
-        return self._data["conversations"].get(cid)
+        with self._connect() as conn:
+            conv = conn.execute(
+                "SELECT id, user_id, titre, created_at, updated_at FROM conversations WHERE id = ?",
+                (cid,),
+            ).fetchone()
+            if not conv:
+                return None
+            msgs = conn.execute(
+                "SELECT role, content FROM messages WHERE conversation_id = ? ORDER BY id ASC",
+                (cid,),
+            ).fetchall()
+        return {
+            "id": conv["id"],
+            "user_id": conv["user_id"],
+            "titre": conv["titre"],
+            "created_at": conv["created_at"],
+            "updated_at": conv["updated_at"],
+            "messages": [{"role": m["role"], "content": m["content"]} for m in msgs],
+        }
 
-    def supprimer(self, cid: str) -> bool:
-        if cid in self._data["conversations"]:
-            del self._data["conversations"][cid]
-            self._sauver()
-            return True
-        return False
-
-    # ---------- Messages ----------
+    # ---------- ajout de message ----------
     def ajouter_message(self, cid: str, role: str, contenu: str) -> bool:
-        conv = self._data["conversations"].get(cid)
-        if not conv:
-            return False
-        conv["messages"].append(
-            {"role": role, "content": contenu, "time": time.time()}
-        )
-        conv["updated_at"] = time.time()
-        # Titre auto : premier message utilisateur tronqué
-        if len(conv["messages"]) == 1 and conv["titre"] == "Nouvelle conversation":
-            t = contenu.replace("\n", " ").strip()[:60]
-            conv["titre"] = t + ("..." if len(contenu) > 60 else "")
-        self._sauver()
-        return True
+        now = int(time.time())
+        with self._connect() as conn:
+            cur = conn.execute(
+                "INSERT INTO messages (conversation_id, role, content, created_at) VALUES (?, ?, ?, ?)",
+                (cid, role, contenu, now),
+            )
+            conn.execute("UPDATE conversations SET updated_at = ? WHERE id = ?", (now, cid))
+            conn.commit()
+        return bool(cur.rowcount)
 
     def historique_llm(self, cid: str, max_messages: int = 8) -> List[Dict]:
-        """Derniers messages au format OpenAI, pour le contexte Groq."""
-        conv = self._data["conversations"].get(cid)
-        if not conv:
-            return []
-        msgs = [{"role": m["role"], "content": m["content"]} for m in conv["messages"]]
-        return msgs[-max_messages:]
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT role, content FROM messages WHERE conversation_id = ? ORDER BY id DESC LIMIT ?",
+                (cid, max_messages),
+            ).fetchall()
+        return [{"role": r["role"], "content": r["content"]} for r in reversed(rows)]
+
+    # ---------- suppression ----------
+    def supprimer(self, cid: str) -> bool:
+        with self._connect() as conn:
+            conn.execute("DELETE FROM messages WHERE conversation_id = ?", (cid,))
+            cur = conn.execute("DELETE FROM conversations WHERE id = ?", (cid,))
+            conn.commit()
+        return bool(cur.rowcount)

@@ -1,28 +1,40 @@
-"""CyberAI - Configuration centralisée"""
+"""Configuration CyberAI — chargée depuis .env"""
 import os
-from dataclasses import dataclass
-from pathlib import Path
 from dotenv import load_dotenv
 
 load_dotenv()
 
-@dataclass
+
 class CyberAIConfig:
-    llm_provider: str = os.getenv("LLM_PROVIDER", "groq")
-    llm_model: str = os.getenv("LLM_MODEL", "llama3-70b-8192")
-    llm_temperature: float = 0.15
-    llm_max_tokens: int = 4096
-    groq_api_key: str = os.getenv("GROQ_API_KEY", "")
-    api_token: str = os.getenv("CYBERAI_API_TOKEN", "change-me")
-    api_host: str = "0.0.0.0"
-    api_port: int = int(os.getenv("PORT", "8000"))
-    log_level: str = "INFO"
-    multimodal_enabled: bool = True
-    vector_store_path: str = "data/embeddings"
-    knowledge_base_path: str = "data/knowledge_base"
-    
-    def __post_init__(self):
-        Path(self.vector_store_path).mkdir(parents=True, exist_ok=True)
-        Path(self.knowledge_base_path).mkdir(parents=True, exist_ok=True)
+    def __init__(self):
+        # ---- API / serveur ----
+        self.api_host = os.getenv("API_HOST", "127.0.0.1")
+        self.api_port = int(os.getenv("API_PORT", os.getenv("PORT", "8000")))
+        self.log_level = os.getenv("LOG_LEVEL", "INFO")
+
+        # ---- LLM (Groq) ----
+        self.groq_api_key = os.getenv("GROQ_API_KEY", "")
+        self.groq_model = os.getenv(
+            "GROQ_MODEL", os.getenv("LLM_MODEL", "qwen/qwen3.8-27b")
+        )
+
+        # ---- SMTP (Brevo) ----
+        self.smtp_host = os.getenv("SMTP_HOST", "")
+        self.smtp_port = int(os.getenv("SMTP_PORT", "587"))
+        self.smtp_user = os.getenv("SMTP_USER", "")
+        self.smtp_password = os.getenv("SMTP_PASSWORD", "")
+        self.smtp_from_email = os.getenv("SMTP_FROM_EMAIL", "")
+        self.smtp_use_tls = os.getenv("SMTP_USE_TLS", "true").lower() == "true"
+
+        # ---- RAG / Vector store ----
+        self.vector_store_path = os.getenv("VECTOR_STORE_PATH", "./data/chroma_db")
+        # Keep the current model as the default to match vectors already stored in Chroma.
+        self.embedding_model = os.getenv("EMBEDDING_MODEL", "intfloat/multilingual-e5-large")
+
+        # ---- LLM (generic) ----
+        self.llm_provider = os.getenv("LLM_PROVIDER", "groq")
+        self.llm_temperature = float(os.getenv("LLM_TEMPERATURE", "0.7"))
+        self.llm_max_tokens = int(os.getenv("LLM_MAX_TOKENS", "768"))
+
 
 CONFIG = CyberAIConfig()

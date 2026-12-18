@@ -42,11 +42,13 @@ def send_verification_code(email: str, code: str) -> dict:
             logger.info(f"Email de verification envoye a {email}")
             return {"mode": "smtp"}
         except Exception as e:
-            logger.error(f"SMTP en echec ({e}) — bascule en mode debug")
+            logger.error("SMTP delivery failed: %s", e)
+            return {"mode": "error", "error": str(e)}
 
     # Mode debug : code affiche dans le terminal + fichier de log
-    os.makedirs("logs", exist_ok=True)
-    with open("logs/emails.log", "a", encoding="utf-8") as f:
+    log_path = os.getenv("CYBERAI_EMAIL_LOG_PATH", os.path.join("logs", "emails.log"))
+    os.makedirs(os.path.dirname(os.path.abspath(log_path)), exist_ok=True)
+    with open(log_path, "a", encoding="utf-8") as f:
         f.write(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] {email} -> code {code}\n")
     logger.warning(f"🔑 [MODE DEBUG] Code de verification pour {email} : {code}")
     return {"mode": "debug", "code": code}

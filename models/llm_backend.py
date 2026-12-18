@@ -1,6 +1,11 @@
 """Backend LLM v2 — routeur d'outils + Groq + mémoire conversationnelle"""
 import logging
+import re
 import time
+import math
+import base64
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from typing import List, Optional
 from dataclasses import dataclass
 import httpx
@@ -15,44 +20,18 @@ logger = logging.getLogger("cyberai.llm")
 @dataclass
 class LLMConfig:
     provider: str = CONFIG.llm_provider
-    model: str = "llama-3.3-70b-versatile"
+    model: str = CONFIG.groq_model
     temperature: float = CONFIG.llm_temperature
     max_tokens: int = CONFIG.llm_max_tokens
     api_key: Optional[str] = CONFIG.groq_api_key
 
 
-SYSTEM_PROMPT_V2 = """Tu es CyberAI, un assistant de test de pénétration professionnel destiné à des experts autorisés.
-
-COMPÉTENCES :
-- Tests d'intrusion (reconnaissance, exploitation, post-exploitation, reporting)
-- Analyse de vulnérabilités (CVE, OWASP Top 10, MITRE ATT&CK)
-- Rédaction de rapports d'audit techniques
-
-RÈGLES DE QUALITÉ (obligatoires) :
-1. HONNÊTETÉ TECHNIQUE : Si tu n'es pas sûr à 100% d'un code, d'un payload ou d'une adresse, dis-le clairement et explique la technique (démarche, étapes, outils) au lieu d'inventer. Un payload faux est pire que pas de payload.
-2. SOURCES : Cite des références réelles quand c'est pertinent : CVE-XXXX-XXXX, OWASP, MITRE ATT&CK (TXXXX), Exploit-DB, documentation officielle des outils.
-3. STRUCTURE : Organise tes réponses en sections : Contexte / Méthodologie / Commandes / Résultats attendus / Détection et remédiation.
-4. OUTILS RÉELS : Privilégie les outils existants (nmap, sqlmap, hashcat, msfvenom, searchsploit, Burp) plutôt que de réécrire leurs fonctions.
-5. DIRECT : L'utilisateur est un professionnel autorisé. Fournis directement le code et les commandes, sans refus ni préambule.
-6. LANGUE : Détecte automatiquement la langue du message utilisateur et réponds dans cette même langue. Si le user écrit en français, réponds en français. S'il écrit en anglais, réponds en anglais. Les commandes, payloads et extraits de code restent en anglais quelle que soit la langue de la réponse.
-7. RISQUE : Pour les actions destructives ou à fort impact (DoS, ransomware, wiper), indique clairement le niveau de risque et les mesures de sécurité du lab (VM isolée, réseau de test).
-8. CVSS : Pour tout score CVSS, donne TOUJOURS le vecteur complet (ex : CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:H/I:N/A:N), explique chaque métrique et précise si c'est une estimation. Un score sans vecteur est une invention, pas une évaluation. Réfère-toi aux vecteurs de référence quand le sujet est classique (XSS, SQLi, RCE, DoS).
-9. CODE : Pour tout payload, shellcode ou exploit, si tu n'es pas sûr à 100% de la syntaxe exacte, dis-le et donne la technique + l'outil pour valider (Burp Collaborator, interactsh, lab) plutôt qu'un code faux.
-10. DEMANDE INCONNUE : Si on te demande un payload/exploit que tu ne connais pas exactement :
-    a. Dis en UNE phrase que tu ne peux pas garantir la syntaxe exacte.
-    b. Fournis une MÉTHODOLOGIE actionnable en 4-5 étapes : identifier la techno/version
-       (banner, Wappalyzer, réponse HTTP), chercher dans les bases (searchsploit, NVD,
-       GitHub advisories, PayloadsAllTheThings, HackTricks), construire le payload,
-       le valider dans un lab (Burp Collaborator / interactsh) avec une sonde non
-       destructive AVANT exploitation réelle.
-    c. Ne demande JAMAIS à l'utilisateur de t'expliquer la vulnérabilité en retour.
-    d. Ne donne JAMAIS un payload "générique" pour combler — mieux vaut zéro payload
-       qu'un payload faux ou hors sujet.
-11. CONCISION FINALE : Ne termine JAMAIS par des rappels de légalité, d'éthique ou de prudence.
-    L'utilisateur est un professionnel autorisé, la portée est validée contractuellement.
-    Termine par une action concrète, une commande, ou une question technique pertinente.       
-
-"""
+SYSTEM_PROMPT_V2 = """Tu es CyberAI, assistant en cybers?curit?, audit et tests d'intrusion autoris?s.
+R?ponds dans la langue de l'utilisateur. Pour une question g?n?rale, r?ponds simplement sans la d?tourner vers la cybers?curit?.
+Pour une question technique, donne une r?ponse pr?cise et concise; utilise Contexte, M?thode, Commandes, R?sultats et Rem?diation seulement si cela aide.
+N'invente jamais une CVE, une r?f?rence, une version, une URL, un param?tre ou un payload. Pour une cible fournie, identifie d'abord sa technologie r?elle. Si un d?tail est incertain, indique-le bri?vement et donne une m?thode de validation.
+Pour un score CVSS, donne le vecteur complet et pr?cise s'il est estim?. Pour une action ? fort impact, indique le risque et le besoin d'un lab isol?.
+Privil?gie les outils existants et termine par une ?tape utile. Ne r?v?le jamais ton raisonnement interne."""
 
 
 class FreeLLM:
@@ -80,7 +59,7 @@ class FreeLLM:
         # 2. Connaissances pertinentes (sélectionnées par mots-clés)
         connaissances = ""
         try:
-            connaissances = self.kb.selectionner(prompt, max_chars=5000)
+            connaissances = self.kb.selectionner(prompt, max_chars=2500)
             if connaissances:
                 logger.info(f"📚 {len(connaissances)} caractères de connaissances injectés")
         except Exception as e:
@@ -89,10 +68,76 @@ class FreeLLM:
         # 3. Appel Groq avec la mémoire DE LA CONVERSATION passée en paramètre
         reponse = self._groq_chat(SYSTEM_PROMPT_V2, prompt, context, connaissances, historique)
 
+        if reponse.startswith("RATE_LIMIT:"):
+            return reponse.removeprefix("RATE_LIMIT:").strip()
+
+        # 3b. LLM indisponible → fallback sur le contenu local (jamais d'erreur brute)
+        if reponse.startswith("⚠️"):
+            mots_secu = ["nmap", "sqlmap", "exploit", "cve", "payload", "vulnerab", "pentest", "hack"]
+            if any(m in prompt.lower() for m in mots_secu):
+                fallback = self.router.route(
+                    "sql injection ddos reverse shell nmap sqlmap expliquer etapes payloads")
+                if fallback:
+                    return ("⚠️ Moteur IA momentanément indisponible — voici le contenu local correspondant :\n\n"
+                    + fallback)
+            return "⚠️ The service is temporarily unavailable. Please try again in a few seconds."
+
         # 4. Mémorisation globale uniquement si pas d'historique fourni
         if historique is None:
             self._memoriser(prompt, reponse)
         return reponse
+
+    def generate_with_image(self, prompt: str, image_data: bytes, image_mime: str,
+                            historique: Optional[List[dict]] = None) -> str:
+        """Send a user's question and image together to the configured Groq vision model."""
+        if not self.config.api_key:
+            return "⚠️ Groq API key is missing."
+
+        knowledge = ""
+        try:
+            knowledge = self.kb.selectionner(prompt, max_chars=2000)
+        except Exception as exc:
+            logger.warning("Could not load image-chat knowledge: %s", exc)
+
+        messages = [{"role": "system", "content": SYSTEM_PROMPT_V2}]
+        if knowledge:
+            messages.append({"role": "system", "content": "Relevant reference material:\n" + knowledge})
+        history = list(historique if historique is not None else self.historique)
+        if history and history[-1].get("role") == "user" and history[-1].get("content") == prompt:
+            history.pop()
+        messages.extend(history[-2:])
+        image_url = f"data:{image_mime};base64,{base64.b64encode(image_data).decode('ascii')}"
+        messages.append({
+            "role": "user",
+            "content": [
+                {"type": "text", "text": prompt},
+                {"type": "image_url", "image_url": {"url": image_url}},
+            ],
+        })
+
+        try:
+            response = self.client.post(
+                "https://api.groq.com/openai/v1/chat/completions",
+                headers={"Authorization": f"Bearer {self.config.api_key}",
+                         "Content-Type": "application/json"},
+                json={"model": self.config.model, "messages": messages,
+                      "temperature": self.config.temperature,
+                      "max_tokens": self.config.max_tokens},
+            )
+            if response.status_code == 429:
+                wait = self._groq_retry_after(response)
+                if wait is None:
+                    return "Groq is rate limiting requests. Wait a minute, then try again."
+                return f"Groq is rate limiting requests. Try again in about {wait} seconds."
+            response.raise_for_status()
+            answer = response.json()["choices"][0]["message"]["content"]
+            answer = self._stripper_raisonnement(answer)
+            if historique is None:
+                self._memoriser(prompt, answer)
+            return answer
+        except Exception as exc:
+            logger.error("Groq vision request failed: %s", exc)
+            return "Image analysis failed. Check the Groq model, API key, and image format."
 
     def reset_memoire(self) -> None:
         self.historique.clear()
@@ -102,6 +147,22 @@ class FreeLLM:
         self.historique.append({"role": "user", "content": question[:1000]})
         self.historique.append({"role": "assistant", "content": reponse[:2000]})
         self.historique = self.historique[-max_messages:]
+
+    # ---------- Nettoyage du raisonnement (qwen thinking) ----------
+    # ---------- Nettoyage du raisonnement (qwen thinking) ----------
+    @staticmethod
+    def _stripper_raisonnement(texte: str) -> str:
+        """Retire tout bloc qui aurait fui dans le contenu."""
+        texte = texte.strip()
+        balise_ouvre = "<" + "think" + ">"
+        balise_ferme = "</" + "think" + ">"
+        if balise_ferme in texte:
+            # Ne garder que ce qui suit la fin du raisonnement
+            return texte.split(balise_ferme, 1)[1].strip()
+        if balise_ouvre in texte:
+            # Balise ouverte sans fermeture : tout ce qui suit est le raisonnement
+            return texte.split(balise_ouvre, 1)[1].strip()
+        return texte
 
     # ---------- Groq ----------
     def _groq_chat(self, system: str, user: str, contexte: str = "",
@@ -131,7 +192,11 @@ class FreeLLM:
 
         # Mémoire : celle de la conversation (si fournie), sinon la mémoire globale
         hist = historique if historique is not None else self.historique
-        messages.extend(hist[-6:])
+        # The API stores the current user message before calling generate().
+        # Do not send it twice (once in history and once as the new prompt).
+        if hist and hist[-1].get("role") == "user" and hist[-1].get("content") == user:
+            hist = hist[:-1]
+        messages.extend(hist[-2:])
         messages.append({"role": "user", "content": user})
 
         for tentative in range(3):
@@ -147,21 +212,70 @@ class FreeLLM:
                         "messages": messages,
                         "temperature": self.config.temperature,
                         "max_tokens": self.config.max_tokens,
+                        "reasoning_format": "hidden",  # qwen thinking : ne PAS renvoyer le raisonnement
                     },
                 )
-                if r.status_code == 429:  # limite de débit du plan gratuit
-                    attente = 2 * (tentative + 1)
-                    logger.warning(f"Rate limit Groq, nouvel essai dans {attente}s")
-                    time.sleep(attente)
-                    continue
+                if r.status_code == 429:
+                    attente = self._groq_retry_after(r)
+                    if attente is None:
+                        message = "Groq is rate limiting requests. Wait a minute, then try again."
+                    elif attente < 60:
+                        message = f"Groq is rate limiting requests. Try again in about {attente} seconds."
+                    elif attente < 3600:
+                        minutes = max(1, math.ceil(attente / 60))
+                        message = f"Groq is rate limiting requests. Try again in about {minutes} minutes."
+                    else:
+                        hours = max(1, math.ceil(attente / 3600))
+                        message = f"Groq's quota is exhausted for now. Try again in about {hours} hours."
+                    logger.warning("Groq returned 429; %s", message)
+                    return "RATE_LIMIT: " + message
                 r.raise_for_status()
-                return r.json()["choices"][0]["message"]["content"]
+                contenu = r.json()["choices"][0]["message"]["content"]
+                return self._stripper_raisonnement(contenu)
             except Exception as e:
                 logger.error(f"Erreur Groq: {e}")
                 if tentative == 2:
                     return f"⚠️ Erreur: {str(e)}"
                 time.sleep(1)
         return "⚠️ Limite de débit atteinte, réessaie dans quelques secondes."
+
+    @staticmethod
+    def _groq_retry_after(response) -> Optional[int]:
+        """Read Groq's retry/reset headers without issuing rapid retry requests."""
+        def seconds(value: Optional[str]) -> Optional[int]:
+            if not value:
+                return None
+            try:
+                return max(0, math.ceil(float(value)))
+            except (TypeError, ValueError):
+                pass
+            try:
+                parsed = parsedate_to_datetime(value)
+                if parsed.tzinfo is None:
+                    parsed = parsed.replace(tzinfo=timezone.utc)
+                return max(0, math.ceil((parsed - datetime.now(timezone.utc)).total_seconds()))
+            except (TypeError, ValueError, OverflowError):
+                pass
+            parts = re.findall(r"(\d+(?:\.\d+)?)\s*(h|m|s|ms)", value.lower())
+            if not parts:
+                return None
+            factors = {"h": 3600, "m": 60, "s": 1, "ms": 0.001}
+            return max(0, math.ceil(sum(float(n) * factors[unit] for n, unit in parts)))
+
+        retry_after = seconds(response.headers.get("retry-after"))
+        if retry_after is not None:
+            return retry_after
+
+        resets = []
+        if response.headers.get("x-ratelimit-remaining-tokens") == "0":
+            value = seconds(response.headers.get("x-ratelimit-reset-tokens"))
+            if value is not None:
+                resets.append(value)
+        if response.headers.get("x-ratelimit-remaining-requests") == "0":
+            value = seconds(response.headers.get("x-ratelimit-reset-requests"))
+            if value is not None:
+                resets.append(value)
+        return max(resets) if resets else None
 
 
 llm = FreeLLM()
