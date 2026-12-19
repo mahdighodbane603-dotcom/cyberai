@@ -2,7 +2,7 @@
 
 CyberAI is a cybersecurity-focused conversational assistant built with FastAPI. It uses Groq's hosted Qwen model for text responses, stores accounts and chat history in SQLite, and includes local knowledge, tool-routing, and image-analysis components.
 
-> **Project status:** This is a development project, not a production-hardened security product. Audio routes are present but are currently nonfunctional. See [Known limitations](#known-limitations) before relying on any component.
+> **Project status:** This is a development project, not a production-hardened security product. See [Known limitations](#known-limitations) before relying on any component.
 
 ## Features
 
@@ -103,7 +103,6 @@ The first start may take time while the embedding model loads. If it cannot be l
 | `POST /chat_with_image` | Send an image and question together (authenticated) |
 | `/api/conversations` | Create, list, read, and delete the current user's conversations |
 | `POST /analyze_image` | Separate Ollama/Tesseract image-analysis endpoint |
-| `POST /speech_to_text`, `/text_to_speech`, `/chat_with_audio` | Audio endpoints; currently nonfunctional/experimental |
 
 Protected endpoints require `Authorization: Bearer <session-token>`.
 
@@ -141,7 +140,6 @@ Before exposing the service publicly, review CORS (currently permissive), add re
 
 ## Known limitations
 
-- Audio features are currently nonfunctional and should not be presented as available.
 - `/analyze_image` depends on a separately running Ollama service and a downloaded vision model. `/chat_with_image` instead uses Groq and requires a vision-capable model and working Groq credentials.
 - ChromaDB vector retrieval is a separate component; ordinary text chat currently uses keyword-selected Markdown sections instead.
 - Groq can return rate-limit errors. Wait for the provider's indicated reset time or review the account's quota.

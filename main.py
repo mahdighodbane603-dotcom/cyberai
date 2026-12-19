@@ -1,13 +1,12 @@
 """CyberAI - FastAPI API — v2.2 auth + forgot password integrated"""
-import time, logging, base64
+import time, logging
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException, Depends, Header, File, UploadFile, Form
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import Response, HTMLResponse
+from fastapi.responses import HTMLResponse
 from PIL import UnidentifiedImageError
 from config import CONFIG
 from models.schemas import ChatRequest, ChatResponse, AgentStatus
-from agent_system import agent
 from rag_pipeline import rag
 from tools.multimodal_processor import multimodal
 from models.conversation_store import ConversationStore
@@ -181,30 +180,6 @@ async def analyze_image(file: UploadFile = File(...), prompt: str = Form("Analyz
     ocr = multimodal.extract_text_ocr(data)
     analysis = multimodal.analyze_image(data, prompt)
     return {"ocr_text": ocr, "analysis": analysis}
-
-@app.post("/speech_to_text")
-async def stt(file: UploadFile = File(...), user: dict = Depends(get_current_user)):
-    data = await file.read()
-    text = multimodal.speech_to_text(data)
-    return {"transcription": text}
-
-@app.post("/text_to_speech")
-async def tts(text: str = Form(...), user: dict = Depends(get_current_user)):
-    audio = multimodal.text_to_speech(text)
-    return Response(content=audio, media_type="audio/mpeg",
-                    headers={"Content-Disposition": "attachment; filename=cyberai.mp3"})
-
-@app.post("/chat_with_audio")
-async def chat_audio(audio: UploadFile = File(...), user: dict = Depends(get_current_user)):
-    data = await audio.read()
-    user_text = multimodal.speech_to_text(data)
-    if user_text.startswith("❌"):
-        raise HTTPException(500, user_text)
-    result = await agent.process(question=user_text)
-    audio_resp = multimodal.text_to_speech(result["response"])
-    return {"transcription": user_text, "text_response": result["response"],
-            "audio_response_base64": base64.b64encode(audio_resp).decode(),
-            "session_id": result["session_id"]}
 
 # ================= DEMO — English UI with full auth screens =================
 @app.get("/demo", response_class=HTMLResponse)
